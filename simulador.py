@@ -195,7 +195,7 @@ class CommsAPI:
 
 
 # -----------------------------------------------------------------------------
-# Carga dinámica de equipos Equipo2.py .. equipoD.py
+# Carga dinámica de equipos equipoA.py .. equipoD.py
 # -----------------------------------------------------------------------------
 def cargar_equipos_dinamicos() -> Dict[str, EquipoBase]:
     base_dir = os.path.dirname(os.path.abspath(__file__))
