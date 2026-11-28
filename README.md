@@ -54,12 +54,3 @@ python simulador.py
 
 Se abre la ventana de la simulación y los 4 equipos compiten hasta que el
 hielo se agota; al final se muestra el ranking por ratio.
-
-## Notas
-
-- `simulador.py` carga `Equipo2.py`…`equipoD.py` automáticamente; los equipos
-  que no existen usan `EquipoBase`.
-- Si tu letra asignada no es A, renombra el archivo a `equipoX.py` y la clase
-  a `EquipoX`.
-- El detalle técnico completo (arquitectura, fórmulas, protocolos y
-  profiling) está en `Informe_Equipo2.md`.
