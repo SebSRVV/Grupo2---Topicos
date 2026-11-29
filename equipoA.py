@@ -161,6 +161,10 @@ BATERIA_RECARGA_OCIOSO = 55.0
 DIST_BASE_RECARGA = 2
 # Maximo de vetas por INFORM agregado (reporte por lote)
 LOTE_MAX_VETAS = 8
+# Evaluacion perezosa: U(s,a) solo para los K candidatos factibles mas
+# cercanos (acota el peor caso por unidad y turno)
+K_CANDIDATOS_HIELO = 12
+K_CANDIDATOS_RESTOS = 8
 
 
 class EquipoA(EquipoBase):
@@ -239,6 +243,7 @@ class EquipoA(EquipoBase):
         if "fsm" not in mem:
             mem.update(
                 {
+                    "uid": uid,  # id de la unidad duena de esta memoria
                     "fsm": None,  # estado FSM actual
                     "target": None,  # {"tipo","pos","id","clave"}
                     "conv_ini": None,  # subasta que yo inicie y sigo
@@ -1515,7 +1520,15 @@ class EquipoA(EquipoBase):
             )
 
     def _soltar_target(self, mem: Dict[str, Any]) -> None:
-        """Abandona el objetivo actual (la asignacion CNP expira por TTL)."""
+        """Abandona el objetivo actual y, si el contrato es mio, lo libera en
+        la pizarra: un objetivo abandonado no debe bloquear la veta o los
+        restos a otros rovers hasta que venza el TTL de 160 ticks."""
+        t = mem["target"]
+        if t is not None:
+            clave = t.get("clave")
+            dueno = self.asignaciones.get(clave, {}).get("uid")
+            if clave is not None and dueno == mem.get("uid"):
+                del self.asignaciones[clave]
         mem["target"] = None
 
     def _perseguir_target(
@@ -1611,18 +1624,21 @@ class EquipoA(EquipoBase):
         # Candidatos: hielo creido por ESTA unidad (visto o recibido por
         # mensaje), sin contrato en la pizarra ni CFP reciente. En fase final
         # el hielo real es 0: toda creencia residual es obsoleta.
+        # Evaluacion perezosa (Sesion 6): un filtro barato (libre y factible)
+        # y luego U(s,a), que muestrea la ruta, solo para las K mas cercanas
+        factibles = []
         for pos, ent in [] if p.fase_final else mem["hielo"].items():
             clave = ("hielo", pos)
             if clave in self.asignaciones or clave in self.cfp_recientes:
                 continue
             # Factibilidad energetica: ida + vuelta a base con colchon
-            if (
-                u.bateria
-                < distancia_chebyshev(u.pos, pos)
-                + distancia_chebyshev(pos, p.base_pos)
-                + 10.0
-            ):
+            d = distancia_chebyshev(u.pos, pos)
+            if u.bateria < d + distancia_chebyshev(pos, p.base_pos) + 10.0:
                 continue
+            factibles.append((d, pos, ent))
+        factibles.sort(key=lambda f: f[0])
+        for _d, pos, ent in factibles[:K_CANDIDATOS_HIELO]:
+            clave = ("hielo", pos)
             # Ganancia esperada con decaimiento temporal de la estimacion
             cant = self._cant_estimada(ent, p.tick)
             util = self._utilidad(u, p, "hielo", pos, cant)
@@ -1635,14 +1651,22 @@ class EquipoA(EquipoBase):
                     "ganancia": ent["cant"],
                 }
 
-        # Candidatos: restos creidos por esta unidad
+        # Candidatos: restos creidos por esta unidad (misma evaluacion
+        # perezosa)
+        factibles_r = []
         for rid, ent in mem["restos"].items():
             clave = ("restos", rid)
             pos = ent["pos"]
             if clave in self.asignaciones or clave in self.cfp_recientes:
                 continue
-            if u.bateria < distancia_chebyshev(u.pos, pos) + 6.0:
+            d = distancia_chebyshev(u.pos, pos)
+            if u.bateria < d + 6.0:
                 continue
+            factibles_r.append((d, rid, ent))
+        factibles_r.sort(key=lambda f: f[0])
+        for _d, rid, ent in factibles_r[:K_CANDIDATOS_RESTOS]:
+            clave = ("restos", rid)
+            pos = ent["pos"]
             comb = float(ent.get("combustible", 10))
             # El aprovechamiento vale mas si me falta bateria o hay aliados en
             # aprietos; si estoy lleno solo vale si no hay nada mejor
